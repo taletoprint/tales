@@ -226,9 +226,9 @@ export class SimpleAIGenerator {
             meta: {
               ...baseBundle.meta,
               styleKeywords: styleResult.style_keywords || [request.style],
-              has_people: styleResult.has_people,
-              people_count: styleResult.people_count,
-              people_close_up: styleResult.people_close_up,
+              has_people: styleResult.has_people ?? false,
+              people_count: styleResult.people_count ?? 0,
+              people_close_up: styleResult.people_close_up ?? false,
               people_rendering: styleResult.people_rendering || 'none'
             }
           };
