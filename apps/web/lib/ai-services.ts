@@ -1081,38 +1081,47 @@ export class SimpleAIGenerator {
     try {
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
       
-      await prisma.$transaction(async (tx) => {
-        // Create preview record
-        await tx.preview.create({
-          data: {
-            id: result.id,
-            imageUrl: result.imageUrl, // Replicate URL
-            story: request.story,
-            style: request.style,
-            prompt: result.refinedPrompt || result.prompt,
-            expiresAt,
-            ipAddress: request.ipAddress || 'unknown',
-            userId: request.userId || null
-          }
-        });
-        
-        // Add to S3 upload queue
-        await tx.s3UploadQueue.create({
-          data: {
-            previewId: result.id,
-            imageUrl: result.imageUrl,
-            status: 'pending',
-            attempts: 0,
-            nextRunAt: new Date(), // Process immediately
-            s3Key: `previews/${result.id}.jpg`
-          }
-        });
+      // Split operations to avoid transaction timeout
+      // First, create the preview record
+      await prisma.preview.create({
+        data: {
+          id: result.id,
+          imageUrl: result.imageUrl, // Replicate URL
+          story: request.story,
+          style: request.style,
+          prompt: result.refinedPrompt || result.prompt,
+          expiresAt,
+          ipAddress: request.ipAddress || 'unknown',
+          userId: request.userId || null
+        }
       });
       
-      console.log(`[${result.id}] Preview saved to database and queued for S3 upload`);
+      console.log(`[${result.id}] Preview record created in database`);
       
-    } catch (error) {
+      // Then add to S3 upload queue (separate operation)
+      await prisma.s3UploadQueue.create({
+        data: {
+          previewId: result.id,
+          imageUrl: result.imageUrl,
+          status: 'pending',
+          attempts: 0,
+          nextRunAt: new Date(), // Process immediately
+          s3Key: `previews/${result.id}.jpg`
+        }
+      });
+      
+      console.log(`[${result.id}] Preview queued for S3 upload`);
+      
+    } catch (error: any) {
       console.error(`[${result.id}] Failed to save preview to database:`, error);
+      
+      // Log specific error details
+      if (error.code === 'P2028') {
+        console.error(`[${result.id}] Transaction timeout - database may be overloaded`);
+      } else if (error.code === 'P2002') {
+        console.error(`[${result.id}] Duplicate preview ID - this preview already exists`);
+      }
+      
       // Don't throw - we don't want to break the main generation flow
     }
   }

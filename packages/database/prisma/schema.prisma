@@ -41,8 +41,8 @@ model Preview {
   
   // S3 Upload Status
   s3ImageUrl       String?   // Final S3 URL after queue processing
-  s3UploadStatus   String    @default("pending") // pending, completed, failed
-  s3UploadAttempts Int       @default(0)
+  // s3UploadStatus   String    @default("pending") // pending, completed, failed - COMMENTED OUT: Column doesn't exist in production
+  // s3UploadAttempts Int       @default(0) - COMMENTED OUT: Column doesn't exist in production
   
   // Usage
   selected         Boolean   @default(false)
@@ -52,7 +52,7 @@ model Preview {
   @@index([userId])
   @@index([ipAddress, createdAt])
   @@index([expiresAt])
-  @@index([s3UploadStatus])
+  // @@index([s3UploadStatus]) - COMMENTED OUT: Column doesn't exist in production
 }
 
 model Order {

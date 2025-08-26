@@ -33,9 +33,10 @@ export async function GET(request: NextRequest) {
       where.order = { is: null };
     }
     
-    if (s3Status) {
-      where.s3UploadStatus = s3Status;
-    }
+    // s3UploadStatus filter removed - column doesn't exist in production
+    // if (s3Status) {
+    //   where.s3UploadStatus = s3Status;
+    // }
     
     if (search) {
       where.OR = [
@@ -98,13 +99,8 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    const s3Stats = await prisma.preview.groupBy({
-      by: ['s3UploadStatus'],
-      where,
-      _count: {
-        _all: true,
-      },
-    });
+    // s3Stats query removed - s3UploadStatus column doesn't exist in production
+    const s3Stats: any[] = [];
 
     const styleStats = await prisma.preview.groupBy({
       by: ['style'],
@@ -125,7 +121,7 @@ export async function GET(request: NextRequest) {
         prompt: preview.prompt,
         imageUrl: preview.imageUrl,
         s3ImageUrl: preview.s3ImageUrl,
-        s3UploadStatus: preview.s3UploadStatus,
+        // s3UploadStatus: preview.s3UploadStatus, - REMOVED: Column doesn't exist
         s3UploadQueue: preview.s3UploadQueue,
         ipAddress: preview.ipAddress,
         user: preview.user,
@@ -140,10 +136,7 @@ export async function GET(request: NextRequest) {
       },
       stats: {
         total: stats._count._all,
-        s3Upload: s3Stats.reduce((acc, stat) => {
-          acc[stat.s3UploadStatus] = stat._count._all;
-          return acc;
-        }, {} as Record<string, number>),
+        s3Upload: {}, // s3Stats disabled - column doesn't exist
         styles: styleStats.reduce((acc, stat) => {
           acc[stat.style] = stat._count._all;
           return acc;

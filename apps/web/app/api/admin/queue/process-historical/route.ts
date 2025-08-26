@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
       where: {
         OR: [
           { s3ImageUrl: null },
-          { s3UploadStatus: { not: 'completed' } },
+          // { s3UploadStatus: { not: 'completed' } }, - REMOVED: Column doesn't exist
         ],
       },
       orderBy: { createdAt: 'desc' },

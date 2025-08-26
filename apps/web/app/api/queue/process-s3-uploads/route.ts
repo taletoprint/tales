@@ -202,8 +202,8 @@ async function processJob(job: QueueJob): Promise<void> {
       prisma.preview.update({
         where: { id: job.previewId },
         data: {
-          s3ImageUrl,
-          s3UploadStatus: 'completed'
+          s3ImageUrl
+          // s3UploadStatus: 'completed' - REMOVED: Column doesn't exist in production
         }
       }),
       // Mark queue job as completed
@@ -233,7 +233,9 @@ async function processJob(job: QueueJob): Promise<void> {
       await prisma.$transaction([
         prisma.preview.update({
           where: { id: job.previewId },
-          data: { s3UploadStatus: 'failed' }
+          data: { 
+            // s3UploadStatus: 'failed' - REMOVED: Column doesn't exist in production
+          }
         }),
         prisma.s3UploadQueue.update({
           where: { id: job.id },

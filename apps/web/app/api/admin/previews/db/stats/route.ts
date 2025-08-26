@@ -78,11 +78,8 @@ export async function GET(request: NextRequest) {
       orderBy: { _count: { style: 'desc' } },
     });
 
-    // Get S3 upload status
-    const s3StatusBreakdown = await prisma.preview.groupBy({
-      by: ['s3UploadStatus'],
-      _count: { _all: true },
-    });
+    // s3StatusBreakdown query removed - s3UploadStatus column doesn't exist in production
+    const s3StatusBreakdown: any[] = [];
 
     // Get daily generation stats for the specified period
     const dailyStats = await prisma.$queryRaw<Array<{
@@ -152,13 +149,19 @@ export async function GET(request: NextRequest) {
       },
     };
 
-    // Process S3 upload status
-    s3StatusBreakdown.forEach(status => {
-      if (status.s3UploadStatus === 'pending') {
+    // S3 status processing disabled - column doesn't exist
+    // Using S3UploadQueue status instead
+    const queueStatusBreakdown = await prisma.s3UploadQueue.groupBy({
+      by: ['status'],
+      _count: { _all: true },
+    });
+    
+    queueStatusBreakdown.forEach(status => {
+      if (status.status === 'pending') {
         stats.s3UploadStatus.pending = status._count._all;
-      } else if (status.s3UploadStatus === 'completed') {
+      } else if (status.status === 'completed') {
         stats.s3UploadStatus.completed = status._count._all;
-      } else if (status.s3UploadStatus === 'failed') {
+      } else if (status.status === 'failed') {
         stats.s3UploadStatus.failed = status._count._all;
       }
     });

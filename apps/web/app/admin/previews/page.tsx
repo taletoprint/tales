@@ -11,7 +11,7 @@ interface Preview {
   prompt: string;
   imageUrl: string;
   s3ImageUrl: string | null;
-  s3UploadStatus: string;
+  // s3UploadStatus: string; - REMOVED: Column doesn't exist
   ipAddress: string;
   user: { email: string } | null;
   order: {
@@ -290,8 +290,8 @@ export default function DatabasePreviewsPage() {
                       </div>
                     </td>
                     <td className="px-4 py-4">
-                      <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getStatusBadge(preview.s3UploadStatus)}`}>
-                        {preview.s3UploadStatus}
+                      <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getStatusBadge(preview.s3UploadQueue?.status || 'unknown')}`}>
+                        {preview.s3UploadQueue?.status || 'N/A'}
                       </span>
                       {preview.s3UploadQueue && (
                         <div className="mt-1">
