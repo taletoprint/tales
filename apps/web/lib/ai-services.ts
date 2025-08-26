@@ -221,7 +221,7 @@ export class SimpleAIGenerator {
               cfg: styleResult.parameters.guidance_scale,
               width: styleResult.parameters.width,
               height: styleResult.parameters.height,
-              seed: styleResult.parameters.seed
+              seed: styleResult.parameters.seed || 0
             },
             meta: {
               ...baseBundle.meta,
