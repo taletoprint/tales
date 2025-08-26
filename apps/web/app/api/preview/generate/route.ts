@@ -16,6 +16,7 @@ const requestSchema = z.object({
   style: z.nativeEnum(ArtStyle),
   aspect: z.enum(["portrait", "landscape", "square"]),
   printSize: z.enum(["A4", "A3"]).optional().default("A3"),
+  peopleDetails: z.string().max(200).optional(),
 });
 
 // Initialize the preview generator and rate limiter
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
       );
     }
     
-    const { story, style, aspect, printSize } = validation.data;
+    const { story, style, aspect, printSize, peopleDetails } = validation.data;
     
     // Get user identifier (IP address)
     const ip = request.headers.get('x-forwarded-for') || 
@@ -118,6 +119,7 @@ export async function POST(request: NextRequest) {
       story,
       style,
       aspect,
+      peopleDetails,
       ipAddress: ip,
       // userId: undefined (no user auth in preview generation)
     });

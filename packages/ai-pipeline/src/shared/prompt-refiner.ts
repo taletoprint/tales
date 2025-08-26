@@ -2,9 +2,21 @@ import OpenAI from 'openai';
 
 export type ArtStyle = 'WATERCOLOUR' | 'OIL_PAINTING' | 'PASTEL' | 'PENCIL_INK' | 'STORYBOOK' | 'IMPRESSIONIST';
 
+export interface StyleApplicationRequest {
+  unifiedDescription: string;
+  style: ArtStyle;
+  hasAnalysis: {
+    hasPeople: boolean;
+    peopleCount: number;
+    requiresCloseUp: boolean;
+  };
+}
+
+// Legacy interface for backward compatibility
 export interface PromptRefinementRequest {
   story: string;
   style: ArtStyle;
+  peopleDetails?: string;
 }
 
 export interface PromptRefinementResult {
@@ -39,113 +51,62 @@ export interface PromptRefinementResult {
 }
 
 export class PromptRefiner {
-  private openai: OpenAI;
+  private openai: OpenAI | null;
 
-  constructor(apiKey: string) {
-    this.openai = new OpenAI({
-      apiKey: apiKey,
-    });
+  constructor(apiKey?: string) {
+    // OpenAI is now optional since we primarily do local style application
+    this.openai = apiKey ? new OpenAI({ apiKey }) : null;
   }
 
-  async refinePrompt(request: PromptRefinementRequest, dimensions?: {width: number, height: number}): Promise<PromptRefinementResult> {
+  /**
+   * New streamlined method: Apply style to a unified description
+   */
+  async applyStyle(request: StyleApplicationRequest, dimensions?: {width: number, height: number}): Promise<PromptRefinementResult> {
     const defaultDimensions = dimensions || { width: 1024, height: 1024 };
     
-    const systemPrompt = `You are the "TaleToPrint Refiner". Your job is to convert a short customer "tale" into a precise, style-aware image brief for an AI image model.
+    // Apply style scaffolding locally (no OpenAI needed)
+    const loraMapping = this.getLoRAMapping(request.style);
+    const styleTranslation = this.getStyleTranslation(request.style);
+    
+    // Combine unified description with style language
+    const positivePrompt = `${request.unifiedDescription}. ${styleTranslation}`;
+    
+    return {
+      model: "flux-dev-lora",
+      style: request.style.toLowerCase(),
+      lora: loraMapping,
+      positive_prompt: positivePrompt,
+      negative_prompt: this.getNegativePrompt(),
+      parameters: {
+        num_inference_steps: 25,
+        guidance_scale: 3.5,
+        width: defaultDimensions.width,
+        height: defaultDimensions.height,
+        seed: null
+      },
+      safety: {
+        people_closeup: request.hasAnalysis.requiresCloseUp ? 'allow' : 'avoid',
+        ethnicity_handling: 'non_specific_unless_explicit',
+        nsfw: 'forbid'
+      },
+      notes: `Style application for ${request.style.toLowerCase()}`,
+      // Legacy fields for backward compatibility
+      refined_prompt: positivePrompt,
+      style_keywords: this.extractStyleKeywords(positivePrompt, request.style),
+      has_people: request.hasAnalysis.hasPeople,
+      people_count: request.hasAnalysis.peopleCount,
+      people_close_up: request.hasAnalysis.requiresCloseUp,
+      people_rendering: request.hasAnalysis.requiresCloseUp ? 'close_up' : (request.hasAnalysis.hasPeople ? 'distant' : 'none')
+    };
+  }
 
-Rules:
-- British English.
-- Preserve ALL human elements and relationships in the tale (do not remove people).
-- Never invent personal attributes (names, ages, races/ethnicities, religions) unless explicitly given.
-- If ethnicity is not specified, DO NOT infer it. Use neutral, non-specific depiction (lightly stylised faces, no close-up facial detail unless requested).
-- Lean into composition, colour, lighting, mood, background detail, props, and environment.
-- Keep text-to-image friendly: concrete nouns, verbs, visual adjectives; avoid plot logic.
-- Respect the selected art style and translate it into clear medium cues (brushwork, texture, materials).
-- Safe, respectful, non-stereotyped depictions only.
-
-Output strictly as compact JSON (no markdown) matching the schema.
-
-Schema:
-{
-  "model": "flux-dev-lora",
-  "style": "watercolour|oil_painting|pastel|pencil_ink|storybook|impressionist",
-  "lora": { "id": "string", "scale": 1.0 },
-  "positive_prompt": "string",
-  "negative_prompt": "string",
-  "parameters": {
-    "num_inference_steps": 25,
-    "guidance_scale": 3.5,
-    "width": ${defaultDimensions.width},
-    "height": ${defaultDimensions.height},
-    "seed": "number | null"
-  },
-  "safety": {
-    "people_closeup": "avoid|allow",
-    "ethnicity_handling": "non_specific_unless_explicit",
-    "nsfw": "forbid"
-  },
-  "notes": "string"  // brief rationale for debugging
-}
-
-Style translation (append to the user brief as appropriate):
-- watercolour: "delicate watercolour, soft flowing washes, gentle bleeding edges, textured cotton paper, granulation"
-- oil_painting: "rich oil on canvas, visible brush strokes, impasto texture, layered glazing, warm natural palette"
-- pastel: "soft chalk pastel, dusty texture, muted tones, visible pastel strokes on toned paper"
-- pencil_ink: "fine pencil and ink linework, cross-hatching, hand-drawn contour lines, minimal wash, sketchbook feel"
-- storybook: "whimsical picture-book illustration, playful shapes, simplified forms, warm palette, gentle vignetting"
-- impressionist: "classic impressionist brushwork, broken colour, dappled light, atmospheric perspective, suggestion over detail"
-
-Ethnicity & faces:
-- If ethnicity unspecified → "non-specific features, lightly stylised faces, medium distance composition". Do not specify skin colour or ethnicity.
-- If explicitly stated by the user, reflect it respectfully and literally.
-- Prefer compositions that convey the scene without extreme facial close-ups unless requested.
-
-Negative prompt defaults:
-"text, watermark, signature, logo, extra fingers, distorted hands, disfigured faces, multiple heads, heavy photo-bokeh, harsh HDR, neon glow, plastic skin"`;
-
-    const userPrompt = `Tale: "${request.story}"
-
-Style: ${request.style.toLowerCase()}`;
-
-    try {
-      const response = await this.openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ],
-        temperature: 0.7,
-        max_tokens: 800,
-        response_format: { type: 'json_object' }
-      });
-
-      const content = response.choices[0]?.message?.content;
-      if (!content) {
-        throw new Error('No response from OpenAI');
-      }
-
-      // Parse the JSON response
-      const result = JSON.parse(content) as PromptRefinementResult;
-      
-      // Add legacy fields for backward compatibility
-      result.refined_prompt = result.positive_prompt;
-      result.style_keywords = this.extractStyleKeywords(result.positive_prompt, request.style);
-      result.has_people = result.safety.people_closeup === 'allow';
-      result.people_count = result.has_people ? 1 : 0;
-      result.people_close_up = result.safety.people_closeup === 'allow';
-      result.people_rendering = result.has_people ? 'close_up' : 'none';
-
-      return result;
-    } catch (error: any) {
-      console.error('Error refining prompt:', error);
-      
-      // Check if it's a quota error
-      if (error.code === 'insufficient_quota') {
-        console.warn('OpenAI quota exceeded - using fallback prompt generation');
-      }
-      
-      // Fallback to basic prompt generation
-      return this.createFallbackPrompt(request, dimensions);
-    }
+  /**
+   * Legacy method for backward compatibility - now uses the two-step process internally
+   */
+  async refinePrompt(request: PromptRefinementRequest, dimensions?: {width: number, height: number}): Promise<PromptRefinementResult> {
+    // For legacy support, fall back to the old createFallbackPrompt method
+    console.warn('Using legacy refinePrompt method - consider upgrading to the two-step ContentUnifier + PromptRefiner.applyStyle approach');
+    return this.createFallbackPrompt(request, dimensions);
   }
 
   private getUniversalWrapper() {
@@ -264,7 +225,7 @@ Traditional plein air feel with bold brushwork.`,
       style: request.style.toLowerCase(),
       lora: loraMapping,
       positive_prompt: positivePrompt,
-      negative_prompt: "text, watermark, signature, logo, extra fingers, distorted hands, disfigured faces, multiple heads, heavy photo-bokeh, harsh HDR, neon glow, plastic skin",
+      negative_prompt: this.getNegativePrompt(),
       parameters: {
         num_inference_steps: 25,
         guidance_scale: 3.5,
@@ -277,7 +238,7 @@ Traditional plein air feel with bold brushwork.`,
         ethnicity_handling: 'non_specific_unless_explicit',
         nsfw: 'forbid'
       },
-      notes: "Fallback prompt generation used due to OpenAI API failure",
+      notes: "Legacy fallback prompt generation",
       // Legacy fields
       refined_prompt: positivePrompt,
       style_keywords: [request.style.toLowerCase(), 'artistic', 'authentic', 'texture', 'traditional'],
@@ -286,6 +247,10 @@ Traditional plein air feel with bold brushwork.`,
       people_close_up: peopleAnalysis.people_close_up,
       people_rendering: peopleAnalysis.people_rendering
     };
+  }
+
+  private getNegativePrompt(): string {
+    return "text, watermark, signature, logo, extra fingers, distorted hands, disfigured faces, multiple heads, heavy photo-bokeh, harsh HDR, neon glow, plastic skin";
   }
 
   private extractJsonFromResponse(content: string): string {

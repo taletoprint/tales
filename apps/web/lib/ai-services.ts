@@ -6,6 +6,7 @@ import path from 'path';
 import { buildPrompt } from './prompt-builder';
 import { ArtStyle, Aspect, PromptBundle } from './types';
 import { PromptRefiner } from '@taletoprint/ai-pipeline/src/shared/prompt-refiner';
+import { ContentUnifier } from '@taletoprint/ai-pipeline/src/shared/content-unifier';
 import { S3Storage, PreviewMetadata } from '@taletoprint/ai-pipeline/src/shared/storage';
 import { prisma } from './prisma';
 import { 
@@ -28,6 +29,7 @@ interface GenerationRequest {
   story: string;
   style: ArtStyle;
   aspect: Aspect;
+  peopleDetails?: string;
   ipAddress?: string;
   userId?: string;
 }
@@ -59,6 +61,7 @@ export class SimpleAIGenerator {
   private openai: OpenAI;
   private replicateToken: string;
   private promptRefiner: PromptRefiner;
+  private contentUnifier: ContentUnifier;
   private useOpenAI: boolean;
   private s3Storage: S3Storage | null;
   private fluxDevLoraVersion: string = '495498c347af810c9cafabbe931c33b3acca5667033b6d84f4975ccc01d23b96'; // Default version
@@ -70,6 +73,7 @@ export class SimpleAIGenerator {
     this.openai = new OpenAI({ apiKey: cleanApiKey });
     this.replicateToken = replicateToken;
     this.promptRefiner = new PromptRefiner(cleanApiKey);
+    this.contentUnifier = new ContentUnifier(cleanApiKey);
     this.useOpenAI = useOpenAI && !!cleanApiKey; // Only use OpenAI if enabled and API key provided
     
     // Initialize S3 storage for preview archiving
@@ -183,43 +187,54 @@ export class SimpleAIGenerator {
       
       if (this.useOpenAI) {
         try {
-          console.log(`[${previewId}] Using OpenAI prompt enhancement...`);
-          // Get base dimensions first
+          console.log(`[${previewId}] Using two-step OpenAI enhancement (content unification + style application)...`);
+          
+          // Step 1: Unify content (memory + people details)
+          console.log(`[${previewId}] Step 1: Unifying content...`);
+          const unificationResult = await this.contentUnifier.unifyContent({
+            story: request.story,
+            peopleDetails: request.peopleDetails
+          });
+          console.log(`[${previewId}] Unified description: "${unificationResult.unifiedDescription}"`);
+          
+          // Step 2: Apply style scaffolding
+          console.log(`[${previewId}] Step 2: Applying ${request.style} style scaffolding...`);
           const baseBundle = buildPrompt(request.story, request.style, request.aspect);
           
-          const refinedResult = await this.promptRefiner.refinePrompt({
-            story: request.story,
-            style: this.mapArtStyleToPromptRefiner(request.style)
+          const styleResult = await this.promptRefiner.applyStyle({
+            unifiedDescription: unificationResult.unifiedDescription,
+            style: this.mapArtStyleToPromptRefiner(request.style),
+            hasAnalysis: unificationResult.hasAnalysis
           }, {
             width: baseBundle.params.width,
             height: baseBundle.params.height
           });
           
-          // Create a PromptBundle from the refined result (backward compatibility)
+          // Create a PromptBundle from the style result
           promptBundle = {
             ...baseBundle,
-            positive: refinedResult.positive_prompt || refinedResult.refined_prompt || baseBundle.positive,
-            negative: refinedResult.negative_prompt || baseBundle.negative,
+            positive: styleResult.positive_prompt,
+            negative: styleResult.negative_prompt,
             params: {
               ...baseBundle.params,
-              steps: refinedResult.parameters?.num_inference_steps || baseBundle.params.steps,
-              cfg: refinedResult.parameters?.guidance_scale || baseBundle.params.cfg,
-              width: refinedResult.parameters?.width || baseBundle.params.width,
-              height: refinedResult.parameters?.height || baseBundle.params.height,
-              seed: refinedResult.parameters?.seed || baseBundle.params.seed
+              steps: styleResult.parameters.num_inference_steps,
+              cfg: styleResult.parameters.guidance_scale,
+              width: styleResult.parameters.width,
+              height: styleResult.parameters.height,
+              seed: styleResult.parameters.seed
             },
             meta: {
               ...baseBundle.meta,
-              styleKeywords: refinedResult.style_keywords || [request.style],
-              has_people: refinedResult.has_people ?? baseBundle.meta.has_people,
-              people_count: refinedResult.people_count ?? (refinedResult.has_people ? 1 : 0),
-              people_close_up: refinedResult.people_close_up ?? false,
-              people_rendering: refinedResult.people_rendering || 'none'
+              styleKeywords: styleResult.style_keywords || [request.style],
+              has_people: styleResult.has_people,
+              people_count: styleResult.people_count,
+              people_close_up: styleResult.people_close_up,
+              people_rendering: styleResult.people_rendering || 'none'
             }
           };
-          console.log(`[${previewId}] OpenAI enhanced prompt generated successfully`);
+          console.log(`[${previewId}] Two-step enhancement completed successfully`);
         } catch (error) {
-          console.warn(`[${previewId}] OpenAI prompt enhancement failed, falling back to heuristic:`, error);
+          console.warn(`[${previewId}] Two-step enhancement failed, falling back to heuristic:`, error);
           promptBundle = buildPrompt(request.story, request.style, request.aspect);
         }
       } else {

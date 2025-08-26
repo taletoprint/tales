@@ -23,6 +23,8 @@ export const StoryInput: React.FC<StoryInputProps> = ({
   onAttemptsReset
 }) => {
   const [story, setStory] = useState('');
+  const [peopleDetails, setPeopleDetails] = useState('');
+  const [showExtraDetails, setShowExtraDetails] = useState(false);
   const [style, setStyle] = useState<ArtStyle>(ArtStyle.WATERCOLOUR);
   const [aspect, setAspect] = useState<Aspect>("portrait"); // Default to portrait for prints
   const [loading, setLoading] = useState(false);
@@ -65,7 +67,7 @@ export const StoryInput: React.FC<StoryInputProps> = ({
       const response = await fetch('/api/preview/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ story, style, aspect })
+        body: JSON.stringify({ story, style, aspect, peopleDetails })
       });
       
       const data = await response.json();
@@ -116,6 +118,61 @@ export const StoryInput: React.FC<StoryInputProps> = ({
                 </div>
               )}
             </div>
+          </div>
+          
+          {/* Tip section */}
+          <div className="bg-sage/5 rounded-xl p-4 border border-sage/20">
+            <div className="flex items-start gap-3">
+              <span className="text-lg">💡</span>
+              <div>
+                <p className="text-sm text-charcoal leading-relaxed">
+                  <span className="font-medium">Tip:</span> Include little details that matter to you — the setting, season, or mood. If there are people in your memory, describing their age, look, or clothing helps us capture it more accurately.
+                </p>
+              </div>
+            </div>
+          </div>
+          
+          {/* Optional people details section */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowExtraDetails(!showExtraDetails)}
+              className="flex items-center gap-2 text-sage hover:text-charcoal transition-colors text-sm font-medium mb-3"
+            >
+              <span className={`transform transition-transform duration-200 ${showExtraDetails ? 'rotate-180' : ''}`}>
+                🔽
+              </span>
+              Add extra details (optional)
+            </button>
+            
+            {showExtraDetails && (
+              <div className="bg-cream/30 rounded-xl p-4 border border-warm-grey/20">
+                <label htmlFor="peopleDetails" className="block text-sm font-medium text-charcoal mb-2">
+                  Describe people in your memory
+                </label>
+                <textarea
+                  id="peopleDetails"
+                  value={peopleDetails}
+                  onChange={(e) => setPeopleDetails(e.target.value)}
+                  placeholder="e.g., My grandmother had silver hair in a bun, wearing her favorite blue apron..."
+                  className="w-full h-20 p-3 border border-warm-grey/30 rounded-lg focus:border-sage focus:ring-0 resize-none text-charcoal placeholder-charcoal/50 transition-colors text-sm"
+                  maxLength={200}
+                />
+                <div className="flex justify-between items-center mt-2">
+                  <div className="text-xs text-charcoal/60">
+                    {peopleDetails.length}/200 characters
+                  </div>
+                  {peopleDetails.length > 0 && (
+                    <div className="text-xs text-sage flex items-center gap-1">
+                      <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                      </svg>
+                      Extra details added
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
           
           <div>
